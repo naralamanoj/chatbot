@@ -8,11 +8,12 @@ const geminiApiKey = process.env.GEMINI_API_KEY;
 const genAI = geminiApiKey ? new GoogleGenerativeAI(geminiApiKey) : null;
 
 // List of Gemini models to try in order (most capable first, then fallbacks)
+// Models confirmed available for this API key
 const GEMINI_MODELS = [
-  'gemini-2.0-flash',
-  'gemini-1.5-flash',
-  'gemini-1.5-flash-latest',
-  'gemini-pro',
+  'gemini-2.5-flash-lite',
+  'gemini-flash-latest',
+  'gemini-flash-lite-latest',
+  'gemini-pro-latest',
 ];
 
 // ─── OpenAI Setup (secondary fallback) ──────────────────────────────────────────
@@ -65,13 +66,19 @@ export class AIService {
             console.log(`[AI] Rate limited on ${geminiModel}, trying next model...`);
             continue;
           }
+          // Project denied / permission error — no point trying other models
+          if (errMsg.includes('403') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('denied access')) {
+            console.error('[AI] ❌ Gemini project access denied. Get a new API key from https://aistudio.google.com/app/apikey');
+            break;
+          }
           // For other errors (e.g. model not found), also try next
           if (errMsg.includes('404') || errMsg.includes('not found')) {
             console.log(`[AI] Model ${geminiModel} not available, trying next...`);
             continue;
           }
-          // For unexpected errors, break out
-          break;
+          // For unexpected errors, also try next model
+          console.log(`[AI] Unexpected error on ${geminiModel}, trying next...`);
+          continue;
         }
       }
     }
@@ -139,7 +146,7 @@ export class AIService {
 
     // gemini-pro doesn't support systemInstruction in the same way
     const modelConfig: any = { model: modelName };
-    if (modelName !== 'gemini-pro') {
+    if (!modelName.includes('gemini-pro') || modelName.includes('gemini-pro-latest')) {
       modelConfig.systemInstruction = systemInstruction;
     }
 
@@ -148,8 +155,8 @@ export class AIService {
     // Build Gemini chat history
     const geminiHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
 
-    // For gemini-pro without systemInstruction, prepend system message as first user turn
-    if (modelName === 'gemini-pro' && systemInstruction) {
+    // For legacy gemini-pro without systemInstruction, prepend system message as first user turn
+    if (modelName === 'gemini-pro' && !modelName.includes('latest') && systemInstruction) {
       geminiHistory.push(
         { role: 'user', parts: [{ text: `System instruction: ${systemInstruction}` }] },
         { role: 'model', parts: [{ text: 'Understood. I will follow these instructions.' }] }
